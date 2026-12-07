@@ -4,17 +4,18 @@
 [简体中文](README.md) | [English](README_en.md)
 ---
 
-SpacePacker is a highly efficient, zero-dependency, platform-agnostic **Tri-axial Branchless Spatial Quantization (TBSQ)** library for .NET. It uses bitwise operations to compress 12-byte 3D floating-point position data into an 8-byte `ulong` with high precision, significantly saving memory bandwidth and improving cache hit rates.
+SpacePacker is a hardware-friendly, high-efficiency **Tri-axial Branchless Spatial Quantization (TBSQ)** library for .NET, designed with high generality in mind and virtually no additional external dependencies.  
+The core idea is to use bitwise operations to compress 12-byte 3D (X, Y, Z) floating-point position data into an 8-byte `ulong` with high precision, greatly saving memory bandwidth and improving cache hit rates.
 
-*Tips: This project contains AI-assisted or AI-generated code.*
+*Tips: This project is extracted from the author's personal private library and contains AI-assisted or AI-generated code.*
 
 ### Core Features
 
-*   **Extreme Compression**: Allocates 20 bits for each floating-point coordinate of the X, Y, and Z dimensions, packing them into a single `ulong` (60 bits of effective data in total).
-*   **Zero-Dependency Pure .NET**: Relies only on the BCL. Works in any .NET environment (.NET / .NET Core / .NET Framework / Mono), and can also be integrated directly as source files.
+*   **Data Structure Compression**: Allocates 20 bits for each floating-point coordinate of the X, Y, and Z dimensions, packing them into a single `ulong` (60 bits of effective data in total, with the remaining 4 bits reserved).
+*   **Pure .NET Build**: Relies only on the BCL. Works in any .NET environment (.NET / .NET Core / .NET Framework / Mono), and can also be integrated directly as source files.
 *   **Compiler Constant Inlining**: The core converter `Converter` is designed around a generic codec profile (`ICodecProfile`) pattern, enabling JIT/AOT compilers to inline profile constants at compile time for zero-overhead conversion.
 *   **Dual-Mode Encoding**: Each 20-bit axis supports two modes — `(1+19)` sign-magnitude mode (bit 19 = sign, zero exactly representable) and 20-bit unsigned magnitude mode, switched via the profile's `EnableSymbol`.
-*   **Intuitive Precision Customization**: Codec profiles declare a decimal step `Step` (e.g. `0.001f`) as the primary precision parameter; the converter derives the multiplication scale from it exactly once, so each conversion performs zero divisions. The default profile covers `±524.287` with an exact `0.001` step.
+*   **Variable Precision**: Codec profiles declare a decimal step `Step` (e.g. `0.001f`) as the primary precision parameter; the converter derives the multiplication scale from it exactly once, so each conversion performs zero divisions. The default profile covers `±524.287` with an exact `0.001` step.
 *   **Compact Memory Layout**: `DensePosition` is an 8-byte, explicitly laid out (`LayoutKind.Explicit`) value type that wraps the 60-bit compressed coordinates as a strong type, ready to be embedded in any data structure with zero overhead.
 
 ### Encoding Model
