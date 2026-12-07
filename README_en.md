@@ -12,10 +12,10 @@ SpacePacker is a highly efficient, zero-dependency, platform-agnostic **Tri-axia
 
 *   **Extreme Compression**: Allocates 20 bits for each floating-point coordinate of the X, Y, and Z dimensions, packing them into a single `ulong` (60 bits of effective data in total).
 *   **Zero-Dependency Pure .NET**: Relies only on the BCL. Works in any .NET environment (.NET / .NET Core / .NET Framework / Mono), and can also be integrated directly as source files.
-*   **Compiler Constant Inlining**: The core converter `AlchemicalConverter` is designed around a generic recipe (`IAlchemicalRecipe`) pattern, enabling JIT/AOT compilers to inline recipe constants at compile time for zero-overhead conversion.
-*   **Dual-Mode Encoding**: Each 20-bit axis supports two modes — `(1+19)` sign-magnitude mode (bit 19 = sign, zero exactly representable) and 20-bit unsigned magnitude mode, switched via the recipe's `EnableSymbol`.
-*   **Intuitive Precision Customization**: Recipes declare a decimal step `Step` (e.g. `0.001f`) as the primary precision parameter; the converter derives the multiplication scale from it exactly once, so each conversion performs zero divisions. The default recipe covers `±524.287` with an exact `0.001` step.
-*   **Compact Memory Layout**: `AlchemicalData` is an 8-byte, explicitly laid out (`LayoutKind.Explicit`) value type that wraps the 60-bit compressed coordinates as a strong type, ready to be embedded in any data structure with zero overhead.
+*   **Compiler Constant Inlining**: The core converter `Converter` is designed around a generic codec profile (`ICodecProfile`) pattern, enabling JIT/AOT compilers to inline profile constants at compile time for zero-overhead conversion.
+*   **Dual-Mode Encoding**: Each 20-bit axis supports two modes — `(1+19)` sign-magnitude mode (bit 19 = sign, zero exactly representable) and 20-bit unsigned magnitude mode, switched via the profile's `EnableSymbol`.
+*   **Intuitive Precision Customization**: Codec profiles declare a decimal step `Step` (e.g. `0.001f`) as the primary precision parameter; the converter derives the multiplication scale from it exactly once, so each conversion performs zero divisions. The default profile covers `±524.287` with an exact `0.001` step.
+*   **Compact Memory Layout**: `DensePosition` is an 8-byte, explicitly laid out (`LayoutKind.Explicit`) value type that wraps the 60-bit compressed coordinates as a strong type, ready to be embedded in any data structure with zero overhead.
 
 ### Encoding Model
 
@@ -29,10 +29,10 @@ EnableSymbol = false (unsigned magnitude)
   [bit19~0: magnitude]                  range [0, 1048575 × Step)
 ```
 
-A custom recipe only needs to implement two properties:
+A custom codec profile only needs to implement two properties:
 
 ```csharp
-public struct MyRecipe : IAlchemicalRecipe
+public struct MyCodecProfile : ICodecProfile
 {
     public readonly bool EnableSymbol => true;
     public readonly float Step => 0.01f;   // range ±5242.87, step 0.01
@@ -45,10 +45,10 @@ public struct MyRecipe : IAlchemicalRecipe
 using SpacePacker;
 
 // Pack: 3 floats -> 1 ulong
-ulong packed = AlchemicalConverter.PackPosition<DefaultPositionRecipe>(12.5f, -3.25f, 100f);
+ulong packed = Converter.PackPosition<DefaultCodecProfile>(12.5f, -3.25f, 100f);
 
 // Unpack: 1 ulong -> 3 floats
-AlchemicalConverter.UnpackPosition<DefaultPositionRecipe>(packed, out float x, out float y, out float z);
+Converter.UnpackPosition<DefaultCodecProfile>(packed, out float x, out float y, out float z);
 ```
 
 ### Use Cases

@@ -3,9 +3,9 @@ using System.Runtime.CompilerServices;
 namespace SpacePacker
 {
     /// <summary>
-    /// 定义压缩配方：精度（步长）与符号模式
+    /// 定义编码配置：精度（步长）与符号模式
     /// </summary>
-    public interface IAlchemicalRecipe
+    public interface ICodecProfile
     {
         /// <summary>
         /// 十进制步长（精度主参数），如 0.001f
@@ -15,16 +15,16 @@ namespace SpacePacker
         /// <summary>
         /// true: (1+19) 符号-幅值模式（bit19=符号, bit0~18=幅值, 零点精确）；
         /// false: 20 位无符号幅值模式（量程 [0, 2^20 × Step)）。
-        /// 注意：字段保留用于配方描述与兼容，当前实现强制只支持有符号模式，
+        /// 注意：字段保留用于配置描述与兼容，当前实现强制只支持有符号模式，
         /// 转换路径不再根据该字段分支。
         /// </summary>
         bool EnableSymbol { get; }
     }
 
     /// <summary>
-    /// 默认位置配方：符号-幅值模式，步长 0.001，量程 ±524.287，零点精确
+    /// 默认编码配置：符号-幅值模式，步长 0.001，量程 ±524.287，零点精确
     /// </summary>
-    public struct DefaultPositionRecipe : IAlchemicalRecipe
+    public struct DefaultCodecProfile : ICodecProfile
     {
         public readonly bool EnableSymbol => true;
         public readonly float Step => 0.001f;
@@ -42,10 +42,10 @@ namespace SpacePacker
         private const uint SignBit = 1u << 19;
 
         /// <summary>
-        /// 配方派生缓存：每个 T 仅初始化一次（CLR 保证线程安全）。
+        /// 配置派生缓存：每个 T 仅初始化一次（CLR 保证线程安全）。
         /// 由十进制步长 Step 派生出乘法用的 Scale，避免每次转换做除法。
         /// </summary>
-        private static class RecipeCache<T> where T : struct, IAlchemicalRecipe
+        private static class ProfileCache<T> where T : struct, ICodecProfile
         {
             /// <summary>
             /// 刻度密度（每 1.0 单位的刻度数）= 1 / Step
@@ -54,13 +54,13 @@ namespace SpacePacker
 
             private static float Initialize()
             {
-                T recipe = default;
-                float scale = 1f / recipe.Step;
+                T profile = default;
+                float scale = 1f / profile.Step;
                 // 强制有符号模式：量程固定为符号-幅值模式的 ±(2^19-1) × Step
-                float maxRange = MagnitudeMask * recipe.Step;
+                float maxRange = MagnitudeMask * profile.Step;
                 System.Diagnostics.Debug.WriteLine(
-                    $"[SpacePacker] Recipe<{typeof(T).Name}> 初始化: " +
-                    $"EnableSymbol={recipe.EnableSymbol}(保留字段, 强制有符号), Step={recipe.Step}, " +
+                    $"[SpacePacker] CodecProfile<{typeof(T).Name}> 初始化: " +
+                    $"EnableSymbol={profile.EnableSymbol}(保留字段, 强制有符号), Step={profile.Step}, " +
                     $"Scale={scale}, Range=±{maxRange}");
                 return scale;
             }
@@ -74,9 +74,9 @@ namespace SpacePacker
         /// 强制有符号模式：无分支直算 (1+19) 符号-幅值，避免 CPU 分支预测中断。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static uint ToRaw<T>(float value) where T : struct, IAlchemicalRecipe
+        public static uint ToRaw<T>(float value) where T : struct, ICodecProfile
         {
-            float scale = RecipeCache<T>.Scale;
+            float scale = ProfileCache<T>.Scale;
 
             // (1+19) 符号-幅值模式（固定路径，无符号分支已移除）
             float abs = value < 0f ? -value : value;
@@ -91,12 +91,12 @@ namespace SpacePacker
         /// 强制有符号模式：无分支直算符号-幅值解码。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static float ToFloat<T>(uint rawValue) where T : struct, IAlchemicalRecipe
+        public static float ToFloat<T>(uint rawValue) where T : struct, ICodecProfile
         {
-            T recipe = default;
+            T profile = default;
 
             // (1+19) 符号-幅值模式（固定路径）：解码直接乘 Step，往返精度最佳
-            float v = (rawValue & MagnitudeMask) * recipe.Step;
+            float v = (rawValue & MagnitudeMask) * profile.Step;
             return (rawValue & SignBit) != 0 ? -v : v;
         }
 
@@ -104,7 +104,7 @@ namespace SpacePacker
         /// 将 3D 坐标打包为 60 位原始位串 (20位/轴，符号位随字段位于 bit 19/39/59)
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static ulong PackPosition<T>(float x, float y, float z) where T : struct, IAlchemicalRecipe
+        public static ulong PackPosition<T>(float x, float y, float z) where T : struct, ICodecProfile
         {
             uint rx = ToRaw<T>(x);
             uint ry = ToRaw<T>(y);
@@ -116,7 +116,7 @@ namespace SpacePacker
         /// 将 60 位原始位串解包并还原为 3D 浮点坐标
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static void UnpackPosition<T>(ulong rawValue, out float x, out float y, out float z) where T : struct, IAlchemicalRecipe
+        public static void UnpackPosition<T>(ulong rawValue, out float x, out float y, out float z) where T : struct, ICodecProfile
         {
             x = ToFloat<T>((uint)(rawValue & FieldMask));
             y = ToFloat<T>((uint)((rawValue >> 20) & FieldMask));
