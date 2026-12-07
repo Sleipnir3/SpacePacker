@@ -5,9 +5,9 @@
 
 ---
 
-SpacePacker 是一个零依赖、平台无关的高效**三轴无分支空间量化压缩 (Tri-axial Branchless Spatial Quantization, TBSQ)** .NET 库。它通过位运算将 12 字节的三维浮点位置数据高精度压缩为 8 字节的 `ulong`，以极大地节省内存带宽并提升缓存命中率。
+SpacePacker 是一个零依赖、平台无关的高效**三轴无分支空间量化压缩 (Tri-axial Branchless Spatial Quantization, TBSQ)** .NET 库。它通过位运算将 12 字节的三维浮点位置数据高精度压缩为 8 字节的 `ulong`，以极大地节省内存带宽并提升缓存命中率。   
 
-*Tips：当前只实现了核心的逻辑思想。*
+*Tips：该项目包含AI辅助或者AI生成的代码。*
 
 ### 核心特性
 

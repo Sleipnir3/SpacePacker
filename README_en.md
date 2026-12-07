@@ -6,7 +6,7 @@
 
 SpacePacker is a highly efficient, zero-dependency, platform-agnostic **Tri-axial Branchless Spatial Quantization (TBSQ)** library for .NET. It uses bitwise operations to compress 12-byte 3D floating-point position data into an 8-byte `ulong` with high precision, significantly saving memory bandwidth and improving cache hit rates.
 
-*Tips: Currently, only the core logical concepts are implemented.*
+*Tips: This project contains AI-assisted or AI-generated code.*
 
 ### Core Features
 
