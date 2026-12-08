@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="SpacePacker/SpacePacker.csproj" />
+  <Project Path="SpacePacker/Test/SpacePacker.Test.csproj" />
 </Solution>

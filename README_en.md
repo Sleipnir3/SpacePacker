@@ -7,6 +7,16 @@
 
 SpacePacker is a hardware-friendly, data-oriented **Tri-axial Branchless Spatial Quantization (TBSQ)** library for .NET, designed with high generality in mind and no additional external dependencies.  
 
+### Platform Requirements
+
+| Item | Version / Target |
+|---|---|
+| Language version | C# 8.0+ |
+| Target frameworks | `netstandard2.0` (compatibility baseline) / `net10.0` (modern target, multi-targeted) |
+| Recommended runtime | .NET 10 (current LTS, supported until Nov 2028; .NET 8 ended support in Nov 2026) |
+| Compiling SDK | Any Roslyn that supports C# 8 (any .NET SDK from ~2019 onward) |
+| Compatibility surface | .NET Framework 4.6.1+ / .NET Core 2.0+ / .NET 5+ / Mono / Xamarin / Unity 2021.2+ (native) |
+
 The core idea is to use bitwise operations to compress 3D floating-point position data into a `ulong` supported by .NET, greatly saving memory bandwidth and improving cache hit rates.    
 Built on this design, the library also embraces a fixed-point approach: within an acceptable error margin (configurable in the project), stable data replay can be achieved.   
 

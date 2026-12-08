@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 多目标:netstandard2.0 为兼容基线(.NET Framework 4.6.1+ / Mono / Unity 2021.2+),
+         net10.0 为现代目标(现役 LTS) -->
+    <TargetFrameworks>netstandard2.0;net10.0</TargetFrameworks>
+    <!-- 语言版本锁定 C# 8.0:全库仅依赖该版本特性(readonly 结构体成员),
+         保护 README 承诺的广泛兼容面 -->
+    <LangVersion>8.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <RootNamespace>SpacePacker</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 测试工程位于本目录树下,其源码与中间产物不属于本库 -->
+    <Compile Remove="Test/**" />
+  </ItemGroup>
+
+</Project>

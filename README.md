@@ -5,7 +5,17 @@
 
 ---
 
-SpacePacker 是一个硬件友好、面向数据的**三轴无分支空间量化压缩 (Tri-axial Branchless Spatial Quantization, TBSQ)** .NET 库，在设计上有较高的通用性，没有额外外部依赖。  
+SpacePacker 是一个硬件友好、面向数据的**三轴无分支空间量化压缩 (Tri-axial Branchless Spatial Quantization, TBSQ)** .NET 库，在设计上有较高的通用性，没有额外外部依赖。      
+
+### 平台限制
+
+| 项目 | 版本 / 目标 |
+|---|---|
+| 语言版本 | C# 8.0+ |
+| 目标框架 | `netstandard2.0`（兼容基线）/ `net10.0`（现代目标，多目标构建） |
+| 推荐运行时 | .NET 10（现役 LTS，支持至 2028-11；.NET 8 已于 2026-11 结束支持） |
+| 编译 SDK | 任意支持 C# 8 的 Roslyn（约 2019 年后的 .NET SDK 均可） |
+| 兼容面 | .NET Framework 4.6.1+ / .NET Core 2.0+ / .NET 5+ / Mono / Xamarin / Unity 2021.2+ |
 
 核心思维为借助位运算将三维浮点位置数据压缩为dotNet支持的`ulong`，以极节省内存带宽并提升缓存命中率。    
 基于上述设计，同时兼顾了定点数的设计，在可接受的误差内（项目中提供配置项）可以实现稳定的数据回放。   
