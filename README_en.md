@@ -7,15 +7,6 @@
 
 SpacePacker is a hardware-friendly, data-oriented **Tri-axial Branchless Spatial Quantization (TBSQ)** library for .NET, designed with high generality in mind and no additional external dependencies.  
 
-### Platform Requirements
-
-| Item | Version / Target |
-|---|---|
-| Language version | C# 8.0+ |
-| Target frameworks | `netstandard2.0` (compatibility baseline) / `net10.0` (modern target, multi-targeted) |
-| Recommended runtime | .NET 10 (current LTS, supported until Nov 2028; .NET 8 ended support in Nov 2026) |
-| Compiling SDK | Any Roslyn that supports C# 8 (any .NET SDK from ~2019 onward) |
-| Compatibility surface | .NET Framework 4.6.1+ / .NET Core 2.0+ / .NET 5+ / Mono / Xamarin / Unity 2021.2+ (native) |
 
 The core idea is to use bitwise operations to compress 3D floating-point position data into a `ulong` supported by .NET, greatly saving memory bandwidth and improving cache hit rates.    
 Built on this design, the library also embraces a fixed-point approach: within an acceptable error margin (configurable in the project), stable data replay can be achieved.   
@@ -30,22 +21,32 @@ Built on this design, the library also embraces a fixed-point approach: within a
 *   **Compiler Constant Inlining**: The core converter `Converter` is designed around a generic codec profile (`ICodecProfile`) pattern, enabling JIT/AOT compilers to inline profile constants at compile time for zero-overhead conversion.
 *   **Pure .NET Build**: Relies only on the BCL. Works in any .NET environment (.NET / .NET Core / .NET Framework / Mono), and can also be integrated directly as source files.
 
+### Platform Requirements
+
+| Item | Version / Target |
+|---|---|
+| Language version | C# 8.0+ |
+| Target frameworks | `netstandard2.0` (compatibility baseline) / `net10.0` (modern target, multi-targeted) |
+| Recommended runtime | .NET 10 (current LTS, supported until Nov 2028; .NET 8 ended support in Nov 2026) |
+| Compiling SDK | Any Roslyn that supports C# 8 (any .NET SDK from ~2019 onward) |
+| Compatibility surface | .NET Framework 4.6.1+ / .NET Core 2.0+ / .NET 5+ / Mono / Xamarin / Unity 2021.2+ |
+
 ### Encoding Model
 
 The 20-bit magnitude budget per axis follows a conservation law: `2^20 = max range × (1 / Step)` — range and precision trade off against each other (≈ 10⁶ dynamic range).
 
 Packed value layout (63 effective bits + 1 reserved):
 
-```
-[bit63: reserved 0][bit62: Z sign][bit61: Y sign][bit60: X sign][bit59~40: Z magnitude][bit39~20: Y magnitude][bit19~0: X magnitude]
-```
+| Bits | Content | Notes |
+|---|---|---|
+| bit63 | Reserved | always 0 |
+| bit62 / bit61 / bit60 | Z / Y / X sign | 1 = negative, 0 = positive |
+| bit59~40 / bit39~20 / bit19~0 | Z / Y / X magnitude | 20-bit unsigned code point each (0 ~ 1048575) |
 
-```
-Encoding follows a sign-magnitude model: field [bit19~0: 20-bit magnitude] + sign at bit60+,
-range ±(1048575 × Step), exact zero, symmetric positive/negative.
-Non-negative data keeps the sign bits at 0 — a natural unsigned usage with range [0, 1048575 × Step],
-and per-axis codes that are monotonic and directly comparable.
-```
+| Encoding semantics | Notes | Range |
+|---|---|---|
+| Sign-magnitude model | field is a pure 20-bit magnitude, sign at bits 60~62; exact zero, symmetric positive/negative | ±(1048575 × Step) |
+| Non-negative data (unsigned usage) | sign bits stay 0; per-axis codes monotonic, directly comparable | [0, 1048575 × Step] |
 
 A custom codec profile only needs to implement the interface property:
 
