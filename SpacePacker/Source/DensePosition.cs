@@ -32,32 +32,37 @@ namespace SpacePacker
         // --- 底层：位运算逻辑 (Raw Bitwise) ---
 
         /// <summary>
-        /// 获取指定轴的 20 位幅值原始值（不含符号，符号请读取 GetSign）
+        /// 获取指定轴的 21 位合成视图原始值（bit0~19 幅值，bit20 符号），
+        /// 与 Converter.ToRaw 输出同构，可直接交给 Converter.ToFloat 解码。
+        /// 纯幅值读取可用 GetSingleRawPos(axis) &amp; 0xFFFFF。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public uint GetSingleRawPos(Axis axis)
         {
             int offset = 20 * (int)axis;
-            return (uint)((Position >> offset) & mask);
+            return (uint)((Position >> offset) & mask) | (GetSign(axis) << 20);
         }
 
         /// <summary>
-        /// 写入指定轴的 20 位幅值原始值（不触碰符号位）。
-        /// 超出 20 位范围的值将被整体拒绝（无操作）。
+        /// 对某一轴全量覆写（幅值 + 符号随值走）。
+        /// rawValue 为 21 位合成视图（bit0~19 幅值，bit20 符号），与 Converter.ToRaw 输出同构；
+        /// 超出 21 位合成视图范围的值将被整体拒绝（无操作，符号位亦不动）。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void SetRawPos(Axis axis, uint rawValue)
         {
-
-            //mask diffusion!
-            uint gate = (uint)(((long)rawValue - (long)(mask + 1)) >> 63);
+            //mask diffusion!：超出 21 位合成视图范围时整体拒绝（符号位亦不动）
+            uint gate = (uint)(((long)rawValue - (1L << 21)) >> 63);
+            ulong gate64 = 0UL - (gate & 1UL); // 门控 64 位扩散：全 1 / 全 0
 
             int shift = 20 * (int)axis;
-            ulong effectiveMask = (ulong)mask & gate;
+            int signBit = SignBase + (int)axis;
 
-            // 清理目标位置并写入新值
-            Position &= ~(effectiveMask << shift);
-            Position |= ((ulong)(rawValue & (uint)effectiveMask) << shift);
+            // 清理目标轴的幅值通道与符号位，再一次性写入新值
+            Position &= ~(((ulong)mask << shift) & gate64);
+            Position &= ~((1UL << signBit) & gate64);
+            Position |= (((ulong)(rawValue & mask)) << shift) & gate64;
+            Position |= (((ulong)((rawValue >> 20) & 1u)) << signBit) & gate64;
         }
 
         /// <summary>
@@ -70,7 +75,8 @@ namespace SpacePacker
         }
 
         /// <summary>
-        /// 写入指定轴符号位（不触碰幅值通道）：仅最低位有效，1 = 负, 0 = 正
+        /// 写入指定轴符号位（不触碰幅值通道）：仅最低位有效，1 = 负, 0 = 正。
+        /// 适用于位级符号操作（单轴翻转 / 整体镜像）。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void SetSign(Axis axis, uint sign)

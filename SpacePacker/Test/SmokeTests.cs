@@ -97,30 +97,35 @@ namespace SpacePacker.Test
             data.UpdateRawPosition(packed);
             if (data.GetRawPositionBits() != packed) { Console.WriteLine("FAIL: UpdateRawPosition/GetRawPositionBits"); return 1; }
 
-            // 7b. 幅值通道 + 符号位分别读取后重新合成，可完整还原
-            uint magX = data.GetSingleRawPos(Axis.X);
-            uint signX = data.GetSign(Axis.X);
-            if (Converter.ToFloat<DefaultCodecProfile>(magX | (signX << 20)) != x)
-            { Console.WriteLine("FAIL: GetRawPos/GetSign X"); return 1; }
+            // 7b. GetSingleRawPos 返回 21 位合成视图，可直接交给 ToFloat 还原
+            if (Converter.ToFloat<DefaultCodecProfile>(data.GetSingleRawPos(Axis.X)) != x)
+            { Console.WriteLine("FAIL: GetSingleRawPos X"); return 1; }
 
-            // 7c. SetRawPos 只写幅值通道、不触碰符号位；SetSign 只写符号位、不触碰幅值通道
-            data.SetRawPos(Axis.Y, 0x100000); // 超出 20 位 -> 无操作
+            // 7c. SetRawPos 全量覆写（幅值 + 符号随值走）
+            data.SetRawPos(Axis.Y, 0x200000); // 超出 21 位合成视图 -> 无操作
             if (data.GetRawPositionBits() != packed) { Console.WriteLine("FAIL: SetRawPos out-of-range guard"); return 1; }
-            data.SetRawPos(Axis.Y, 42000u); // 42f 的幅值刻度
-            if (data.GetSign(Axis.Y) != 1u || data.GetSingleRawPos(Axis.Y) != 42000u)
-            { Console.WriteLine("FAIL: SetRawPos must keep Y sign and write mag=42000"); return 1; }
-            data.SetSign(Axis.Y, 0u);
-            if (data.GetSingleRawPos(Axis.Y) != 42000u || data.GetSign(Axis.Y) != 0u)
-            { Console.WriteLine("FAIL: SetSign must keep magnitude"); return 1; }
+            data.SetRawPos(Axis.Y, Converter.ToRaw<DefaultCodecProfile>(42f)); // 符号随值覆写为正
+            if (data.GetSign(Axis.Y) != 0u) { Console.WriteLine("FAIL: SetRawPos must overwrite sign"); return 1; }
             Converter.UnpackPosition<DefaultCodecProfile>(data.GetRawPositionBits(), out float x2, out float y2, out float z2);
             if (x2 != x || z2 != z || Math.Abs(y2 - 42f) > 0.001f)
-            { Console.WriteLine($"FAIL: SetRawPos/SetSign -> ({x2},{y2},{z2})"); return 1; }
+            { Console.WriteLine($"FAIL: SetRawPos full overwrite -> ({x2},{y2},{z2})"); return 1; }
+
+            // 7c-2. 覆写负值：符号位随输入置位（全量覆写契约）
+            data.SetRawPos(Axis.Y, Converter.ToRaw<DefaultCodecProfile>(-5f));
+            if (data.GetSign(Axis.Y) != 1u) { Console.WriteLine("FAIL: SetRawPos must set negative sign"); return 1; }
+            Converter.UnpackPosition<DefaultCodecProfile>(data.GetRawPositionBits(), out _, out float y2n, out _);
+            if (Math.Abs(y2n + 5f) > 0.001f) { Console.WriteLine($"FAIL: negative overwrite decode {y2n}"); return 1; }
+
+            // 7c-3. SetSign 只动符号位，幅值通道不受影响
+            data.SetSign(Axis.Y, 0u);
+            if (data.GetSign(Axis.Y) != 0u || (data.GetSingleRawPos(Axis.Y) & FieldMask) != 5000u)
+            { Console.WriteLine("FAIL: SetSign must keep magnitude"); return 1; }
 
             // 7d. 符号翻转：幅值不变、数值取反
-            uint zMag = data.GetSingleRawPos(Axis.Z);
+            uint zMag = data.GetSingleRawPos(Axis.Z) & FieldMask; // 纯幅值读取
             uint zSign = data.GetSign(Axis.Z);
             data.SetSign(Axis.Z, 1u - zSign);
-            if (data.GetSingleRawPos(Axis.Z) != zMag || data.GetSign(Axis.Z) == zSign)
+            if ((data.GetSingleRawPos(Axis.Z) & FieldMask) != zMag || data.GetSign(Axis.Z) == zSign)
             { Console.WriteLine("FAIL: Z sign flip"); return 1; }
             Converter.UnpackPosition<DefaultCodecProfile>(data.GetRawPositionBits(), out _, out _, out float z3);
             if (Math.Abs(z3 + 100f) > 0.001f) { Console.WriteLine($"FAIL: Z flip decode {z3}"); return 1; }
