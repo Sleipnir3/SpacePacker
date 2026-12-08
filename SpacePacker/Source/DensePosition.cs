@@ -10,8 +10,6 @@ namespace SpacePacker
 
     /// <summary>
     /// 高密度坐标模板
-    /// 位布局：bit0~19/20~39/40~59 为 X/Y/Z 幅值通道（各 20 位纯幅值），
-    /// bit60/61/62 为 X/Y/Z 符号位，bit63 保留恒 0。
     /// </summary>
     [StructLayout(LayoutKind.Explicit, Size = 8)]
     public struct DensePosition
@@ -33,8 +31,6 @@ namespace SpacePacker
 
         /// <summary>
         /// 获取指定轴的 21 位合成视图原始值（bit0~19 幅值，bit20 符号），
-        /// 与 Converter.ToRaw 输出同构，可直接交给 Converter.ToFloat 解码。
-        /// 纯幅值读取可用 GetSingleRawPos(axis) &amp; 0xFFFFF。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public uint GetSingleRawPos(Axis axis)
@@ -44,12 +40,10 @@ namespace SpacePacker
         }
 
         /// <summary>
-        /// 对某一轴全量覆写（幅值 + 符号随值走）。
-        /// rawValue 为 21 位合成视图（bit0~19 幅值，bit20 符号），与 Converter.ToRaw 输出同构；
-        /// 超出 21 位合成视图范围的值将被整体拒绝（无操作，符号位亦不动）。
+        /// 对某一轴全量覆写原始数据。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void SetRawPos(Axis axis, uint rawValue)
+        public void SetSingleRawPos(Axis axis, uint rawValue)
         {
             //mask diffusion!：超出 21 位合成视图范围时整体拒绝（符号位亦不动）
             uint gate = (uint)(((long)rawValue - (1L << 21)) >> 63);
@@ -75,8 +69,7 @@ namespace SpacePacker
         }
 
         /// <summary>
-        /// 写入指定轴符号位（不触碰幅值通道）：仅最低位有效，1 = 负, 0 = 正。
-        /// 适用于位级符号操作（单轴翻转 / 整体镜像）。
+        /// 写入指定轴符号位：仅最低位有效，1 = 负, 0 = 正。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void SetSign(Axis axis, uint sign)
