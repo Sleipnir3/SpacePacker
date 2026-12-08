@@ -3,7 +3,7 @@ using System.Diagnostics;
 
 namespace SpacePacker.Test
 {
-    // 无符号模式测试编码配置（EnableSymbol 字段保留，但实现已强制有符号模式）
+    // 无符号模式测试编码配置（真双模式：字段为 20 位纯幅值，不使用符号位）
     public struct UnsignedCodecProfile : ICodecProfile
     {
         public readonly bool EnableSymbol => false;
@@ -23,7 +23,12 @@ namespace SpacePacker.Test
             var listener = new TextWriterTraceListener(Console.Out);
             Trace.Listeners.Add(listener);
 
-            // === 符号-幅值模式（默认编码配置） ===
+            const uint ComposedSignBit = 1u << 20;   // ToRaw 合成视图符号位（bit20）
+            const uint FieldMask = 0xFFFFF;          // 20 位幅值通道
+            const ulong SignsMask = 0x7UL << 60;     // 打包值符号通道 bit60~62
+            const ulong MirrorBits = 0x7000000000000000UL; // 三轴符号整体翻转掩码
+
+            // === 符号-幅值模式（默认编码配置，量程 ±1048.575） ===
 
             // 1. 正负坐标往返
             float ox = 12.5f, oy = -3.25f, oz = 100f;
@@ -35,47 +40,64 @@ namespace SpacePacker.Test
             if (Math.Abs(x - ox) > 0.001f || Math.Abs(y - oy) > 0.001f || Math.Abs(z - oz) > 0.001f)
             { Console.WriteLine("FAIL: round-trip precision"); return 1; }
 
-            // 2. 零点精确性（符号-幅值模型的核心收益）
+            // 1b. bit63 保留恒 0；符号位于 bit60~62（负 Y 应置 bit61，X/Z 为正不置位）
+            if ((packed & (1UL << 63)) != 0) { Console.WriteLine("FAIL: bit63 must stay 0"); return 1; }
+            if ((packed & (1UL << 61)) == 0) { Console.WriteLine("FAIL: Y sign bit (bit61) not set"); return 1; }
+            if ((packed & (1UL << 60)) != 0 || (packed & (1UL << 62)) != 0)
+            { Console.WriteLine("FAIL: X/Z sign bits should be 0"); return 1; }
+
+            // 2. 零点精确性（零向量打包恒 0x0）
             ulong zeroPacked = Converter.PackPosition<DefaultCodecProfile>(0f, 0f, 0f);
             if (zeroPacked != 0UL) { Console.WriteLine($"FAIL: zero encodes to 0x{zeroPacked:X}"); return 1; }
             Converter.UnpackPosition<DefaultCodecProfile>(zeroPacked, out float zx, out float zy, out float zz);
             if (zx != 0f || zy != 0f || zz != 0f) { Console.WriteLine("FAIL: zero decode"); return 1; }
             Console.WriteLine("zero: exact OK");
 
-            // 3. 符号位位置：负数 X 应置 bit19，幅值四舍五入为 1500
+            // 3. 合成视图符号位位置：负数幅值通道 1500，符号在 bit20
             uint negRaw = Converter.ToRaw<DefaultCodecProfile>(-1.5f);
-            if ((negRaw & (1u << 19)) == 0) { Console.WriteLine("FAIL: sign bit not set"); return 1; }
-            if ((negRaw & 0x7FFFF) != 1500u) { Console.WriteLine($"FAIL: magnitude = {negRaw & 0x7FFFF}, expect 1500"); return 1; }
+            if ((negRaw & ComposedSignBit) == 0) { Console.WriteLine("FAIL: sign bit (bit20) not set"); return 1; }
+            if ((negRaw & FieldMask) != 1500u) { Console.WriteLine($"FAIL: magnitude = {negRaw & FieldMask}, expect 1500"); return 1; }
             float negBack = Converter.ToFloat<DefaultCodecProfile>(negRaw);
             if (Math.Abs(negBack - (-1.5f)) > 0.001f) { Console.WriteLine($"FAIL: negative round-trip {negBack}"); return 1; }
-            Console.WriteLine($"sign bit OK: -1.5 -> 0x{negRaw:X5} -> {negBack}");
+            Console.WriteLine($"sign bit OK: -1.5 -> 0x{negRaw:X6} -> {negBack}");
 
-            // 4. -0f 归一化为 +0
+            // 4. -0f 归一化为 +0；微小负值（四舍五入后幅值为 0）同样归一为 +0
             if (Converter.ToRaw<DefaultCodecProfile>(-0f) != 0u) { Console.WriteLine("FAIL: -0f normalize"); return 1; }
+            if (Converter.ToRaw<DefaultCodecProfile>(-0.0004f) != 0u) { Console.WriteLine("FAIL: tiny negative normalize"); return 1; }
 
-            // 5. 边界：±524.287 可表示，±524.4 越界塌缩为 0
-            uint maxRaw = Converter.ToRaw<DefaultCodecProfile>(524.287f);
-            if (maxRaw == 0u) { Console.WriteLine("FAIL: 524.287 should be representable"); return 1; }
-            if (Converter.ToRaw<DefaultCodecProfile>(524.4f) != 0u) { Console.WriteLine("FAIL: +overflow should collapse to 0"); return 1; }
-            if (Converter.ToRaw<DefaultCodecProfile>(-524.4f) != 0u) { Console.WriteLine("FAIL: -overflow should collapse to 0"); return 1; }
+            // 5. 边界：±1048.575（幅值满刻度 0xFFFFF）可表示，±1048.6 越界塌缩为 0
+            uint maxRaw = Converter.ToRaw<DefaultCodecProfile>(1048.575f);
+            if ((maxRaw & FieldMask) != FieldMask || (maxRaw & ComposedSignBit) != 0)
+            { Console.WriteLine($"FAIL: +max = 0x{maxRaw:X6}, expect mag=0xFFFFF sign=0"); return 1; }
+            uint minRaw = Converter.ToRaw<DefaultCodecProfile>(-1048.575f);
+            if ((minRaw & FieldMask) != FieldMask || (minRaw & ComposedSignBit) == 0)
+            { Console.WriteLine($"FAIL: -max = 0x{minRaw:X6}, expect mag=0xFFFFF sign=1"); return 1; }
+            if (Converter.ToRaw<DefaultCodecProfile>(1048.6f) != 0u) { Console.WriteLine("FAIL: +overflow should collapse to 0"); return 1; }
+            if (Converter.ToRaw<DefaultCodecProfile>(-1048.6f) != 0u) { Console.WriteLine("FAIL: -overflow should collapse to 0"); return 1; }
             float maxBack = Converter.ToFloat<DefaultCodecProfile>(maxRaw);
-            Console.WriteLine($"boundary: 524.287 -> 0x{maxRaw:X5} -> {maxBack}");
+            float minBack = Converter.ToFloat<DefaultCodecProfile>(minRaw);
+            if (Math.Abs(maxBack - 1048.575f) > 0.001f || Math.Abs(minBack + 1048.575f) > 0.001f)
+            { Console.WriteLine($"FAIL: boundary round-trip ({maxBack}, {minBack})"); return 1; }
+            Console.WriteLine($"boundary OK: ±1048.575 -> 0x{maxRaw:X6} / 0x{minRaw:X6}");
 
-            // === 强制有符号模式（UnsignedCodecProfile 亦按符号-幅值处理） ===
+            // === 无符号模式（真双模式：字段为 20 位纯幅值，符号位不使用） ===
 
-            // 6. 保留字段不影响转换：UnsignedCodecProfile 与默认编码配置编解码一致
+            // 6. 正数往返与上限一致；负输入塌缩为 0
             float ux = 500.123f;
             uint uRaw = Converter.ToRaw<UnsignedCodecProfile>(ux);
             float uBack = Converter.ToFloat<UnsignedCodecProfile>(uRaw);
-            if (Math.Abs(uBack - ux) > 0.001f) { Console.WriteLine($"FAIL: forced-signed round-trip {uBack}"); return 1; }
-            if (uRaw != Converter.ToRaw<DefaultCodecProfile>(ux)) { Console.WriteLine("FAIL: forced-signed encode mismatch"); return 1; }
-            // 负值不再被拒绝，而是按符号-幅值编码
+            if (Math.Abs(uBack - ux) > 0.001f) { Console.WriteLine($"FAIL: unsigned round-trip {uBack}"); return 1; }
+            if (uRaw != Converter.ToRaw<DefaultCodecProfile>(ux)) { Console.WriteLine("FAIL: unsigned/signed positive encode mismatch"); return 1; }
+            if ((uRaw & ComposedSignBit) != 0) { Console.WriteLine("FAIL: unsigned mode must not set sign"); return 1; }
             uint uNeg = Converter.ToRaw<UnsignedCodecProfile>(-1.5f);
-            if ((uNeg & (1u << 19)) == 0 || (uNeg & 0x7FFFF) != 1500u) { Console.WriteLine("FAIL: forced-signed negative encode"); return 1; }
-            // 上限与有符号模式一致：±524.287
-            if (Converter.ToRaw<UnsignedCodecProfile>(524.287f) == 0u) { Console.WriteLine("FAIL: forced-signed max should be representable"); return 1; }
-            if (Converter.ToRaw<UnsignedCodecProfile>(524.4f) != 0u) { Console.WriteLine("FAIL: forced-signed overflow should collapse"); return 1; }
-            Console.WriteLine($"forced-signed OK: {ux} -> 0x{uRaw:X5} -> {uBack}");
+            if (uNeg != 0u) { Console.WriteLine($"FAIL: unsigned negative should collapse, got 0x{uNeg:X5}"); return 1; }
+            if (Converter.ToRaw<UnsignedCodecProfile>(1048.575f) == 0u) { Console.WriteLine("FAIL: unsigned max should be representable"); return 1; }
+            if (Converter.ToRaw<UnsignedCodecProfile>(1048.6f) != 0u) { Console.WriteLine("FAIL: unsigned overflow should collapse"); return 1; }
+            if (Converter.PackPosition<UnsignedCodecProfile>(-1f, -1f, -1f) != 0UL)
+            { Console.WriteLine("FAIL: unsigned all-negative pack should be 0"); return 1; }
+            if ((Converter.PackPosition<UnsignedCodecProfile>(ux, ux, ux) & SignsMask) != 0)
+            { Console.WriteLine("FAIL: unsigned pack must not set sign bits"); return 1; }
+            Console.WriteLine($"unsigned OK: {ux} -> 0x{uRaw:X5} -> {uBack}");
 
             // === DensePosition 回归 ===
 
@@ -83,14 +105,46 @@ namespace SpacePacker.Test
             var data = new DensePosition();
             data.UpdateRawPosition(packed);
             if (data.GetRawPositionBits() != packed) { Console.WriteLine("FAIL: UpdateRawPosition/GetRawPositionBits"); return 1; }
-            if (Converter.ToFloat<DefaultCodecProfile>(data.GetSingleRawPos(Axis.X)) != x) { Console.WriteLine("FAIL: GetRawPos X"); return 1; }
-            uint newRawY = Converter.ToRaw<DefaultCodecProfile>(42f);
-            data.SetRawPos(Axis.Y, newRawY);
+
+            // 7b. 幅值通道 + 符号位分别读取后重新合成，可完整还原
+            uint magX = data.GetSingleRawPos(Axis.X);
+            uint signX = data.GetSign(Axis.X);
+            if (Converter.ToFloat<DefaultCodecProfile>(magX | (signX << 20)) != x)
+            { Console.WriteLine("FAIL: GetRawPos/GetSign X"); return 1; }
+
+            // 7c. SetRawPos 只写幅值通道、不触碰符号位；SetSign 只写符号位、不触碰幅值通道
+            data.SetRawPos(Axis.Y, 0x100000); // 超出 20 位 -> 无操作
+            if (data.GetRawPositionBits() != packed) { Console.WriteLine("FAIL: SetRawPos out-of-range guard"); return 1; }
+            data.SetRawPos(Axis.Y, 42000u); // 42f 的幅值刻度
+            if (data.GetSign(Axis.Y) != 1u || data.GetSingleRawPos(Axis.Y) != 42000u)
+            { Console.WriteLine("FAIL: SetRawPos must keep Y sign and write mag=42000"); return 1; }
+            data.SetSign(Axis.Y, 0u);
+            if (data.GetSingleRawPos(Axis.Y) != 42000u || data.GetSign(Axis.Y) != 0u)
+            { Console.WriteLine("FAIL: SetSign must keep magnitude"); return 1; }
             Converter.UnpackPosition<DefaultCodecProfile>(data.GetRawPositionBits(), out float x2, out float y2, out float z2);
-            if (x2 != x || z2 != z || Math.Abs(y2 - 42f) > 0.001f) { Console.WriteLine($"FAIL: SetRawPos -> ({x2},{y2},{z2})"); return 1; }
-            ulong before = data.GetRawPositionBits();
-            data.SetRawPos(Axis.X, 0x100000); // 超出 20 位 -> 无操作
-            if (data.GetRawPositionBits() != before) { Console.WriteLine("FAIL: SetRawPos out-of-range guard"); return 1; }
+            if (x2 != x || z2 != z || Math.Abs(y2 - 42f) > 0.001f)
+            { Console.WriteLine($"FAIL: SetRawPos/SetSign -> ({x2},{y2},{z2})"); return 1; }
+
+            // 7d. 符号翻转：幅值不变、数值取反
+            uint zMag = data.GetSingleRawPos(Axis.Z);
+            uint zSign = data.GetSign(Axis.Z);
+            data.SetSign(Axis.Z, 1u - zSign);
+            if (data.GetSingleRawPos(Axis.Z) != zMag || data.GetSign(Axis.Z) == zSign)
+            { Console.WriteLine("FAIL: Z sign flip"); return 1; }
+            Converter.UnpackPosition<DefaultCodecProfile>(data.GetRawPositionBits(), out _, out _, out float z3);
+            if (Math.Abs(z3 + 100f) > 0.001f) { Console.WriteLine($"FAIL: Z flip decode {z3}"); return 1; }
+
+            // 7e. 镜像技巧：整体翻转三轴符号（一条异或），原始坐标 -> 取反坐标
+            ulong mirrored = packed ^ MirrorBits;
+            Converter.UnpackPosition<DefaultCodecProfile>(mirrored, out float mx, out float my, out float mz);
+            if (Math.Abs(mx + ox) > 0.001f || Math.Abs(my + oy) > 0.001f || Math.Abs(mz + oz) > 0.001f)
+            { Console.WriteLine($"FAIL: mirror -> ({mx},{my},{mz})"); return 1; }
+
+            // 7f. UpdateRawPosition 保留 bit60~62 符号通道、强制清除保留位 bit63
+            data.UpdateRawPosition(0xFFFFFFFFFFFFFFFFUL);
+            if (data.GetRawPositionBits() != 0x7FFFFFFFFFFFFFFFUL)
+            { Console.WriteLine($"FAIL: UpdateRawPosition mask: 0x{data.GetRawPositionBits():X16}"); return 1; }
+
             int size = System.Runtime.InteropServices.Marshal.SizeOf<DensePosition>();
             Console.WriteLine($"sizeof(DensePosition) = {size}");
             if (size != 8) { Console.WriteLine("FAIL: size != 8"); return 1; }
