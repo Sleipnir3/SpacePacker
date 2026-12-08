@@ -3,13 +3,6 @@ using System.Diagnostics;
 
 namespace SpacePacker.Test
 {
-    // 无符号模式测试编码配置（真双模式：字段为 20 位纯幅值，不使用符号位）
-    public struct UnsignedCodecProfile : ICodecProfile
-    {
-        public readonly bool EnableSymbol => false;
-        public readonly float Step => 0.001f;
-    }
-
     /// <summary>
     /// 冒烟测试入口（控制台程序）。
     /// 将本文件与 Source 下两个源码文件一起编译为控制台程序即可运行：
@@ -80,24 +73,22 @@ namespace SpacePacker.Test
             { Console.WriteLine($"FAIL: boundary round-trip ({maxBack}, {minBack})"); return 1; }
             Console.WriteLine($"boundary OK: ±1048.575 -> 0x{maxRaw:X6} / 0x{minRaw:X6}");
 
-            // === 无符号模式（真双模式：字段为 20 位纯幅值，符号位不使用） ===
+            // === 非负数据用法（无符号等价形态：符号位恒 0，码点单调） ===
 
-            // 6. 正数往返与上限一致；负输入塌缩为 0
+            // 6. 正数编码不含符号位（bit20 恒 0）；非负数据打包后符号通道恒 0
             float ux = 500.123f;
-            uint uRaw = Converter.ToRaw<UnsignedCodecProfile>(ux);
-            float uBack = Converter.ToFloat<UnsignedCodecProfile>(uRaw);
-            if (Math.Abs(uBack - ux) > 0.001f) { Console.WriteLine($"FAIL: unsigned round-trip {uBack}"); return 1; }
-            if (uRaw != Converter.ToRaw<DefaultCodecProfile>(ux)) { Console.WriteLine("FAIL: unsigned/signed positive encode mismatch"); return 1; }
-            if ((uRaw & ComposedSignBit) != 0) { Console.WriteLine("FAIL: unsigned mode must not set sign"); return 1; }
-            uint uNeg = Converter.ToRaw<UnsignedCodecProfile>(-1.5f);
-            if (uNeg != 0u) { Console.WriteLine($"FAIL: unsigned negative should collapse, got 0x{uNeg:X5}"); return 1; }
-            if (Converter.ToRaw<UnsignedCodecProfile>(1048.575f) == 0u) { Console.WriteLine("FAIL: unsigned max should be representable"); return 1; }
-            if (Converter.ToRaw<UnsignedCodecProfile>(1048.6f) != 0u) { Console.WriteLine("FAIL: unsigned overflow should collapse"); return 1; }
-            if (Converter.PackPosition<UnsignedCodecProfile>(-1f, -1f, -1f) != 0UL)
-            { Console.WriteLine("FAIL: unsigned all-negative pack should be 0"); return 1; }
-            if ((Converter.PackPosition<UnsignedCodecProfile>(ux, ux, ux) & SignsMask) != 0)
-            { Console.WriteLine("FAIL: unsigned pack must not set sign bits"); return 1; }
-            Console.WriteLine($"unsigned OK: {ux} -> 0x{uRaw:X5} -> {uBack}");
+            uint uRaw = Converter.ToRaw<DefaultCodecProfile>(ux);
+            float uBack = Converter.ToFloat<DefaultCodecProfile>(uRaw);
+            if (Math.Abs(uBack - ux) > 0.001f) { Console.WriteLine($"FAIL: non-negative round-trip {uBack}"); return 1; }
+            if ((uRaw & ComposedSignBit) != 0) { Console.WriteLine("FAIL: non-negative encode must not set sign"); return 1; }
+            if ((Converter.PackPosition<DefaultCodecProfile>(ux, ux, ux) & SignsMask) != 0)
+            { Console.WriteLine("FAIL: non-negative pack must not set sign bits"); return 1; }
+
+            // 6b. 非负数据码点单调：量化不改变大小关系，可直接按码点比较
+            if (Converter.ToRaw<DefaultCodecProfile>(1000f) <= Converter.ToRaw<DefaultCodecProfile>(999f))
+            { Console.WriteLine("FAIL: non-negative code monotonicity"); return 1; }
+            if (Converter.ToRaw<DefaultCodecProfile>(1048.575f) == 0u) { Console.WriteLine("FAIL: non-negative max should be representable"); return 1; }
+            Console.WriteLine($"non-negative OK: {ux} -> 0x{uRaw:X5} -> {uBack}");
 
             // === DensePosition 回归 ===
 

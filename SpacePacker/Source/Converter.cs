@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 namespace SpacePacker
 {
     /// <summary>
-    /// 定义编码配置：精度（步长）与符号模式
+    /// 定义编码配置：精度（步长）
     /// </summary>
     public interface ICodecProfile
     {
@@ -11,21 +11,13 @@ namespace SpacePacker
         /// 十进制步长（精度主参数），如 0.001f
         /// </summary>
         float Step { get; }
-
-        /// <summary>
-        /// true: (1+20) 符号-幅值模式（字段 20 位全幅值 + 独立符号位，量程 ±(2^20-1) × Step，零点精确）；
-        /// false: 20 位无符号幅值模式（量程 [0, (2^20-1)] × Step，负输入塌缩为 0）。
-        /// 符号位不占用字段：字段恒为 20 位纯幅值，符号存放于打包值的 bit60~62。
-        /// </summary>
-        bool EnableSymbol { get; }
     }
 
     /// <summary>
-    /// 默认编码配置：符号-幅值模式，步长 0.001，量程 ±1048.575，零点精确
+    /// 默认编码配置：步长 0.001，量程 ±1048.575，零点精确，正负对称
     /// </summary>
     public struct DefaultCodecProfile : ICodecProfile
     {
-        public readonly bool EnableSymbol => true;
         public readonly float Step => 0.001f;
     }
 
@@ -46,7 +38,6 @@ namespace SpacePacker
         /// <summary>
         /// 配置派生缓存：每个 T 仅初始化一次（CLR 保证线程安全）。
         /// 由十进制步长 Step 派生出乘法用的 Scale，避免每次转换做除法。
-        /// SignMode 为 static readonly：JIT 按泛型实例化常量折叠，双模式分派零运行时分支。
         /// </summary>
         private static class ProfileCache<T> where T : struct, ICodecProfile
         {
@@ -55,11 +46,6 @@ namespace SpacePacker
             /// </summary>
             public static readonly float Scale = Initialize();
 
-            /// <summary>
-            /// 符号模式开关
-            /// </summary>
-            public static readonly bool SignMode = default(T).EnableSymbol;
-
             private static float Initialize()
             {
                 T profile = default;
@@ -67,8 +53,7 @@ namespace SpacePacker
                 float maxRange = MaxMagnitude * profile.Step;
                 System.Diagnostics.Debug.WriteLine(
                     $"[SpacePacker] CodecProfile<{typeof(T).Name}> 初始化: " +
-                    $"EnableSymbol={profile.EnableSymbol}, Step={profile.Step}, " +
-                    $"Scale={scale}, MaxMagnitude={MaxMagnitude}, MaxRange={maxRange}");
+                    $"Step={profile.Step}, Scale={scale}, MaxMagnitude={MaxMagnitude}, MaxRange=±{maxRange}");
                 return scale;
             }
         }
@@ -76,9 +61,9 @@ namespace SpacePacker
         // --- 核心单值转换 ---
 
         /// <summary>
-        /// 将浮点坐标量化为幅值刻度，返回 21 位合成视图：bit0~19 幅值，bit20 符号（无符号模式恒 0）。
+        /// 将浮点坐标量化为幅值刻度，返回 21 位合成视图：bit0~19 幅值，bit20 符号。
         /// 量化采用四舍五入（+0.5 后截断），最大量化误差为半个步长。
-        /// 无分支直算：越界与非法输入通过掩码扩散（mask diffusion）塌缩为 0，避免 CPU 分支预测中断。
+        /// 无分支直算：越界输入通过掩码扩散（mask diffusion）塌缩为 0，避免 CPU 分支预测中断。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static uint ToRaw<T>(float value) where T : struct, ICodecProfile
@@ -92,24 +77,14 @@ namespace SpacePacker
             uint gate = (uint)(((long)mag - ((long)MaxMagnitude + 1)) >> 63);
             mag &= gate;
 
-            if (ProfileCache<T>.SignMode)
-            {
-                // 符号-幅值模式：符号置于合成视图 bit20；幅值为 0 时清零（唯一零表示，-0f 归一为 +0）
-                uint neg = value < 0f ? 1u : 0u;
-                uint sign = neg & (mag != 0u ? 1u : 0u);
-                return mag | (sign << 20);
-            }
-            else
-            {
-                // 无符号模式：负输入与越界同样塌缩为 0
-                uint pos = value < 0f ? 0u : 1u;
-                return mag & (0u - pos);
-            }
+            // 符号置于合成视图 bit20；幅值为 0 时清零（唯一零表示，-0f 归一为 +0）
+            uint neg = value < 0f ? 1u : 0u;
+            uint sign = neg & (mag != 0u ? 1u : 0u);
+            return mag | (sign << 20);
         }
 
         /// <summary>
         /// 将 21 位合成视图（bit0~19 幅值，bit20 符号）还原为浮点坐标。
-        /// 无符号模式下 bit20 恒 0，等效于纯幅值解码。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static float ToFloat<T>(uint rawValue) where T : struct, ICodecProfile
