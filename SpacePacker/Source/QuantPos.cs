@@ -9,10 +9,12 @@ namespace SpacePacker
     }
 
     /// <summary>
-    /// 高密度坐标模板
+    /// 量化三维坐标(QuantPos):将 63 位打包坐标封装为 8 字节强类型。
+    /// 位布局:bit0~19/20~39/40~59 为 X/Y/Z 幅值通道(各 20 位纯幅值),
+    /// bit60/61/62 为 X/Y/Z 符号位,bit63 保留恒 0。
     /// </summary>
     [StructLayout(LayoutKind.Explicit, Size = 8)]
-    public struct DensePosition
+    public struct QuantPos
     {
         [FieldOffset(0)]
         private ulong Position;

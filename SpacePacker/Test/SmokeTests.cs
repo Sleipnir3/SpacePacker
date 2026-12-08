@@ -90,10 +90,10 @@ namespace SpacePacker.Test
             if (Converter.ToRaw<DefaultCodecProfile>(1048.575f) == 0u) { Console.WriteLine("FAIL: non-negative max should be representable"); return 1; }
             Console.WriteLine($"non-negative OK: {ux} -> 0x{uRaw:X5} -> {uBack}");
 
-            // === DensePosition 回归 ===
+            // === QuantPos 回归 ===
 
             // 7. 位操作 + 8 字节布局
-            var data = new DensePosition();
+            var data = new QuantPos();
             data.UpdateRawPosition(packed);
             if (data.GetRawPositionBits() != packed) { Console.WriteLine("FAIL: UpdateRawPosition/GetRawPositionBits"); return 1; }
 
@@ -102,16 +102,16 @@ namespace SpacePacker.Test
             { Console.WriteLine("FAIL: GetSingleRawPos X"); return 1; }
 
             // 7c. SetRawPos 全量覆写（幅值 + 符号随值走）
-            data.SetRawPos(Axis.Y, 0x200000); // 超出 21 位合成视图 -> 无操作
+            data.SetSingleRawPos(Axis.Y, 0x200000); // 超出 21 位合成视图 -> 无操作
             if (data.GetRawPositionBits() != packed) { Console.WriteLine("FAIL: SetRawPos out-of-range guard"); return 1; }
-            data.SetRawPos(Axis.Y, Converter.ToRaw<DefaultCodecProfile>(42f)); // 符号随值覆写为正
+            data.SetSingleRawPos(Axis.Y, Converter.ToRaw<DefaultCodecProfile>(42f)); // 符号随值覆写为正
             if (data.GetSign(Axis.Y) != 0u) { Console.WriteLine("FAIL: SetRawPos must overwrite sign"); return 1; }
             Converter.UnpackPosition<DefaultCodecProfile>(data.GetRawPositionBits(), out float x2, out float y2, out float z2);
             if (x2 != x || z2 != z || Math.Abs(y2 - 42f) > 0.001f)
             { Console.WriteLine($"FAIL: SetRawPos full overwrite -> ({x2},{y2},{z2})"); return 1; }
 
             // 7c-2. 覆写负值：符号位随输入置位（全量覆写契约）
-            data.SetRawPos(Axis.Y, Converter.ToRaw<DefaultCodecProfile>(-5f));
+            data.SetSingleRawPos(Axis.Y, Converter.ToRaw<DefaultCodecProfile>(-5f));
             if (data.GetSign(Axis.Y) != 1u) { Console.WriteLine("FAIL: SetRawPos must set negative sign"); return 1; }
             Converter.UnpackPosition<DefaultCodecProfile>(data.GetRawPositionBits(), out _, out float y2n, out _);
             if (Math.Abs(y2n + 5f) > 0.001f) { Console.WriteLine($"FAIL: negative overwrite decode {y2n}"); return 1; }
@@ -141,8 +141,8 @@ namespace SpacePacker.Test
             if (data.GetRawPositionBits() != 0x7FFFFFFFFFFFFFFFUL)
             { Console.WriteLine($"FAIL: UpdateRawPosition mask: 0x{data.GetRawPositionBits():X16}"); return 1; }
 
-            int size = System.Runtime.InteropServices.Marshal.SizeOf<DensePosition>();
-            Console.WriteLine($"sizeof(DensePosition) = {size}");
+            int size = System.Runtime.InteropServices.Marshal.SizeOf<QuantPos>();
+            Console.WriteLine($"sizeof(QuantPos) = {size}");
             if (size != 8) { Console.WriteLine("FAIL: size != 8"); return 1; }
 
             listener.Flush();
