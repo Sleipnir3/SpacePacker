@@ -41,7 +41,7 @@ Packed value layout (63 effective bits + 1 reserved):
 |---|---|---|
 | bit63 | Reserved | always 0 |
 | bit62 / bit61 / bit60 | Z / Y / X sign | 1 = negative, 0 = positive |
-| bit59~40 / bit39~20 / bit19~0 | Z / Y / X magnitude | 20-bit unsigned code point each (0 ~ 1048575) |
+| bit59\~40 / bit39\~20 / bit19\~0 | Z / Y / X magnitude | 20-bit unsigned code point each (0 ~ 1048575) |
 
 | Encoding semantics | Notes | Range |
 |---|---|---|
